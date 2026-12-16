@@ -58,7 +58,9 @@ main:focus { outline: none; }
 .lead { font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.25rem); line-height: 1.7; color: var(--muted); max-width: 60ch; }
 .kicker { font-size: .8125rem; font-weight: 600; text-transform: uppercase; letter-spacing: .14em; color: var(--kick); margin-bottom: 18px; }
 .fine { font-size: .9375rem; color: var(--muted); }
-.tag { display: inline-block; justify-self: start; width: fit-content; border: 1px solid currentColor; padding: 1px 10px; font-size: .8125rem; font-weight: 600; line-height: 1.7; color: var(--kick); }
+.tag { display: inline-flex; align-items: center; gap: 9px; justify-self: start; width: fit-content; padding: 0; font-size: .8125rem; font-weight: 600; line-height: 1.4; color: var(--kick); text-transform: uppercase; letter-spacing: .12em; }
+.tag::before { content: ''; flex: none; width: 9px; height: 9px; background: var(--ember); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+[dir='rtl'] .tag { text-transform: none; letter-spacing: 0; font-size: .9rem; }
 .price { display: inline-flex; flex-direction: column; gap: 2px; }
 .price small { font-size: .875rem; color: var(--muted); }
 .price__n { font-family: var(--font-display); font-weight: 600; font-size: 2.25rem; line-height: 1.1; }
@@ -90,8 +92,9 @@ main:focus { outline: none; }
 .link-plain:hover { border-color: currentColor; }
 .plain li { padding-inline-start: 1.1em; position: relative; margin-bottom: .5em; }
 .plain li::before { content: ''; position: absolute; inset-inline-start: 0; top: .78em; width: 6px; height: 1px; background: currentColor; }
-.inline-list { display: flex; flex-wrap: wrap; gap: 8px 10px; }
-.inline-list li { border: 1px solid var(--line-strong); padding: 2px 12px; font-size: .9375rem; }
+.inline-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 24px; }
+.inline-list li { display: flex; align-items: center; gap: 12px; font-size: 1rem; color: var(--fg); }
+.inline-list li::before { content: ''; flex: none; width: 7px; height: 7px; background: var(--ember); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 
 /* ───────── Wordmark ───────── */
 .wordmark { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; min-height: 44px; }

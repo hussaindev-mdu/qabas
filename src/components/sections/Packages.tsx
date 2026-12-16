@@ -55,7 +55,7 @@ export function CompareTable() {
     [r.languages, () => yes(true)],
     [r.design, (id) => yes(id !== 'essential')],
     [r.form, () => yes(true)],
-    [r.seo, () => yes(true)],
+    [r.seo, (id) => yes(id !== 'essential')],
     [r.store, (id) => yes(id === 'signature')],
     [r.motion, (id) => yes(id === 'signature')],
     [r.support, (id) => yes(id === 'signature')],

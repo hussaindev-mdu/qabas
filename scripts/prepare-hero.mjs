@@ -4,6 +4,7 @@
 import sharp from 'sharp'
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
 
 const root = process.cwd()
 const SETS = {
@@ -35,7 +36,9 @@ async function meanRegion(buf, w, h, x, y, rw, rh) {
   return st.channels.slice(0, 3).map((c) => c.mean)
 }
 
-const manifest = { generated: new Date().toISOString(), sets: {}, notes: [] }
+const manifestPath = path.join(root, 'public/hero/manifest.json')
+const previous = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : null
+const manifest = { sets: {}, notes: [] }
 for (const [name, cfg] of Object.entries(SETS)) {
   const srcDir = path.join(root, cfg.src)
   const outDir = path.join(root, 'public/hero', name)
@@ -47,6 +50,14 @@ for (const [name, cfg] of Object.entries(SETS)) {
     continue
   }
   const files = fs.readdirSync(srcDir).filter((f) => /^frame[-_]\d+\.jpe?g$/i.test(f)).sort()
+  // Fingerprint = settings + source file names/sizes. Unchanged → leave the existing frames alone (no rewrite, no git noise).
+  const key = crypto.createHash('sha1').update(JSON.stringify(cfg) + files.map((f) => f + fs.statSync(path.join(srcDir, f)).size).join('|') + fs.readFileSync(new URL(import.meta.url)).toString().length).digest('hex')
+  const prev = previous?.sets?.[name]
+  if (prev?.key === key && fs.existsSync(outDir) && fs.readdirSync(outDir).filter((f) => /^frame_\d+\.jpg$/.test(f)).length === prev.count) {
+    manifest.sets[name] = prev; manifest.notes.push(...(previous.notes || []).filter((n) => n.startsWith(name)))
+    console.log(`[hero] ${name}: up to date, not regenerated`)
+    continue
+  }
   const nums = files.map((f) => +f.match(/(\d+)/)[1])
   const gaps = nums.filter((n, i) => n !== nums[0] + i).length
   if (gaps) manifest.notes.push(`${name}: numbering gaps detected; frames are renumbered contiguously`)
@@ -76,7 +87,7 @@ for (const [name, cfg] of Object.entries(SETS)) {
       const t = (x - bx) / (bx2 - bx)
       for (let c = 0; c < 3; c++) {
         const v = at(bx - 3, y, c) * (1 - t) + at(bx2 + 3, y, c) * t
-        d[(y * W + x) * C + c] = v + (Math.random() - 0.5) * 2.5
+        d[(y * W + x) * C + c] = v + (((x * 73856093) ^ (y * 19349663)) % 255 / 255 - 0.5) * 2.5
       }
     }
     buf = await sharp(d, { raw: { width: W, height: cfg.h, channels: C } }).jpeg({ quality: cfg.q, mozjpeg: true, chromaSubsampling: '4:2:0' }).toBuffer()
@@ -95,11 +106,11 @@ for (const [name, cfg] of Object.entries(SETS)) {
     count: ordered.length, width: cfg.w, height: cfg.h, pattern: `/hero/${name}/frame_{n}.jpg`, pad: 4,
     bytes, originalBytes: srcBytes, originalSize: [sample.width, sample.height], reversedFromSource: reversed, gaps,
     torch: cfg.torch, edge: { top, bottom, left, right }, lum: L,
-    firstColor: top[0], lastColor: bottom[ordered.length - 1],
+    key, firstColor: top[0], lastColor: bottom[ordered.length - 1],
   }
   console.log(`[hero] ${name}: ${ordered.length} frames, ${(bytes / 1048576).toFixed(2)} MB (source ${(srcBytes / 1048576).toFixed(1)} MB), reversed=${reversed}, budget ${(cfg.budget / 1048576)}MB ${bytes < cfg.budget ? 'OK' : 'OVER'}`)
 }
 fs.mkdirSync(path.join(root, 'public/hero'), { recursive: true })
 if (Object.keys(manifest.sets).length) {
-  fs.writeFileSync(path.join(root, 'public/hero/manifest.json'), JSON.stringify(manifest))
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest))
 }
