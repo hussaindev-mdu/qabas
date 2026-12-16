@@ -1,0 +1,42 @@
+name: Deploy to GitHub Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium   # renders the Open Graph images
+      - run: npm run build
+        env:
+          # Project site (https://USER.github.io/REPO/): leave the repo variable SITE_BASE unset.
+          # Custom domain or USER.github.io repo: set SITE_BASE to "/".
+          VITE_BASE: ${{ vars.SITE_BASE || format('/{0}/', github.event.repository.name) }}
+          # Leave SITE_DOMAIN unset to keep the site noindex. Set it (e.g. USER.github.io or qabas.sa) to switch SEO on.
+          VITE_SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/client
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

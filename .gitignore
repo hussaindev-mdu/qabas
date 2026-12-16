@@ -1,0 +1,7 @@
+node_modules
+dist
+shots
+.DS_Store
+# Original hero frame folders (large). The optimised copies in public/hero are committed so CI does not need them.
+# Remove these two lines if you want the originals in the repo too.
+Torch_*
