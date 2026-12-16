@@ -7,10 +7,12 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 
 const root = process.cwd()
+// true = ship the ORIGINAL frames byte-for-byte (no resize, no recompression, no corner-mark patch); only renamed/renumbered so the sequence runs dark -> light.
+const KEEP_ORIGINAL = true
 const SETS = {
   desktop: {
     src: 'Torch_facets_unfold_and_glow_cd7f877a_1080p-frames',
-    w: 1600, h: 900, q: 76,
+    w: KEEP_ORIGINAL ? 1920 : 1600, h: KEEP_ORIGINAL ? 1080 : 900, q: 76,
     // torch bounding box as fractions of the frame (measured on the open frame, widest state)
     torch: { x0: 0.355, x1: 0.645, y0: 0.2, y1: 0.93 },
     // AI-tool sparkle mark painted bottom-right in the source frames; patched in optimised copies only
@@ -19,7 +21,7 @@ const SETS = {
   },
   mobile: {
     src: 'Torch_unfolding_and_glowing_0d73673d_1080p-frames',
-    w: 648, h: 1152, q: 72,
+    w: KEEP_ORIGINAL ? 1080 : 648, h: KEEP_ORIGINAL ? 1920 : 1152, q: 72,
     torch: { x0: 0.18, x1: 0.82, y0: 0.24, y1: 0.9 },
     mark: { x0: 0.79, x1: 0.89, y0: 0.875, y1: 0.945 },
     budget: 3 * 1024 * 1024,
@@ -51,7 +53,7 @@ for (const [name, cfg] of Object.entries(SETS)) {
   }
   const files = fs.readdirSync(srcDir).filter((f) => /^frame[-_]\d+\.jpe?g$/i.test(f)).sort()
   // Fingerprint = settings + source file names/sizes. Unchanged → leave the existing frames alone (no rewrite, no git noise).
-  const key = crypto.createHash('sha1').update(JSON.stringify(cfg) + files.map((f) => f + fs.statSync(path.join(srcDir, f)).size).join('|') + fs.readFileSync(new URL(import.meta.url)).toString().length).digest('hex')
+  const key = crypto.createHash('sha1').update(JSON.stringify(cfg) + KEEP_ORIGINAL + files.map((f) => f + fs.statSync(path.join(srcDir, f)).size).join('|') + fs.readFileSync(new URL(import.meta.url)).toString().length).digest('hex')
   const prev = previous?.sets?.[name]
   if (prev?.key === key && fs.existsSync(outDir) && fs.readdirSync(outDir).filter((f) => /^frame_\d+\.jpg$/.test(f)).length === prev.count) {
     manifest.sets[name] = prev; manifest.notes.push(...(previous.notes || []).filter((n) => n.startsWith(name)))
@@ -75,22 +77,28 @@ for (const [name, cfg] of Object.entries(SETS)) {
   let bytes = 0; const top = [], bottom = [], left = [], right = []; const L = []
   for (let i = 0; i < ordered.length; i++) {
     const inFile = path.join(srcDir, ordered[i])
-    let img = sharp(inFile).resize(cfg.w, cfg.h, { fit: 'fill' })
-    let buf = await img.jpeg({ quality: 95 }).toBuffer()
-    // patch mark: horizontal row-wise interpolation across the mark box (floor/wall are smooth there)
-    const m = cfg.mark
-    const raw = await sharp(buf).raw().toBuffer({ resolveWithObject: true })
-    const W = raw.info.width, C = raw.info.channels, d = raw.data
-    const bx = Math.round(m.x0 * W), bx2 = Math.round(m.x1 * W), by = Math.round(m.y0 * cfg.h), by2 = Math.round(m.y1 * cfg.h)
-    const at = (x, y, c) => { let s2 = 0; for (let k = -2; k <= 2; k++) s2 += d[(Math.min(by2 + 4, Math.max(0, y + k)) * W + x) * C + c]; return s2 / 5 }
-    for (let y = by; y < by2; y++) for (let x = bx; x < bx2; x++) {
-      const t = (x - bx) / (bx2 - bx)
-      for (let c = 0; c < 3; c++) {
-        const v = at(bx - 3, y, c) * (1 - t) + at(bx2 + 3, y, c) * t
-        d[(y * W + x) * C + c] = v + (((x * 73856093) ^ (y * 19349663)) % 255 / 255 - 0.5) * 2.5
+    let buf
+    if (KEEP_ORIGINAL) {
+      buf = fs.readFileSync(inFile)
+    } else {
+      let img = sharp(inFile).resize(cfg.w, cfg.h, { fit: 'fill' })
+      buf = await img.jpeg({ quality: 95 }).toBuffer()
+      // patch mark: horizontal row-wise interpolation across the mark box (floor/wall are smooth there)
+      const m = cfg.mark
+      const raw = await sharp(buf).raw().toBuffer({ resolveWithObject: true })
+      const W = raw.info.width, C = raw.info.channels, d = raw.data
+      const bx = Math.round(m.x0 * W), bx2 = Math.round(m.x1 * W), by = Math.round(m.y0 * cfg.h), by2 = Math.round(m.y1 * cfg.h)
+      const at = (x, y, c) => { let s2 = 0; for (let k = -2; k <= 2; k++) s2 += d[(Math.min(by2 + 4, Math.max(0, y + k)) * W + x) * C + c]; return s2 / 5 }
+      for (let y = by; y < by2; y++) for (let x = bx; x < bx2; x++) {
+        const t = (x - bx) / (bx2 - bx)
+        for (let c = 0; c < 3; c++) {
+          const v = at(bx - 3, y, c) * (1 - t) + at(bx2 + 3, y, c) * t
+          d[(y * W + x) * C + c] = v + (((x * 73856093) ^ (y * 19349663)) % 255 / 255 - 0.5) * 2.5
+        }
       }
+      buf = await sharp(d, { raw: { width: W, height: cfg.h, channels: C } }).jpeg({ quality: cfg.q, mozjpeg: true, chromaSubsampling: '4:2:0' }).toBuffer()
+
     }
-    buf = await sharp(d, { raw: { width: W, height: cfg.h, channels: C } }).jpeg({ quality: cfg.q, mozjpeg: true, chromaSubsampling: '4:2:0' }).toBuffer()
     const out = path.join(outDir, `frame_${String(i + 1).padStart(4, '0')}.jpg`)
     fs.writeFileSync(out, buf); bytes += buf.length
     const sw = Math.round(cfg.w * 0.02), sh = Math.round(cfg.h * 0.02)
